@@ -5,6 +5,7 @@ import {
   expect,
   beforeAll,
   beforeEach,
+  afterEach,
   afterAll
 } from '@jest/globals'
 import * as path from 'path'
@@ -218,6 +219,128 @@ describe('input-helper tests', () => {
   it('sets workflow organization ID', async () => {
     const settings: IGitSourceSettings = await inputHelper.getInputs()
     expect(settings.workflowOrganizationId).toBe(123456)
+  })
+
+  describe('fetch-push-base', () => {
+    const originalEvent = mockGithubContext.eventName
+    const originalPayload = mockGithubContext.payload
+
+    afterEach(() => {
+      mockGithubContext.eventName = originalEvent
+      mockGithubContext.payload = originalPayload
+    })
+
+    it('resolves the push base sha from github.event.before', async () => {
+      inputs['fetch-push-base'] = 'true'
+      mockGithubContext.eventName = 'push'
+      mockGithubContext.payload = {
+        before: '2222222222222222222222222222222222222222'
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.pushBaseSha).toBe(
+        '2222222222222222222222222222222222222222'
+      )
+      expect(settings.fetchPrDiffBase).toBeFalsy()
+    })
+
+    it('does not resolve a push base when fetch-push-base is unset', async () => {
+      mockGithubContext.eventName = 'push'
+      mockGithubContext.payload = {
+        before: '2222222222222222222222222222222222222222'
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.pushBaseSha).toBeFalsy()
+    })
+
+    it('does not resolve a push base on a forced push', async () => {
+      inputs['fetch-push-base'] = 'true'
+      mockGithubContext.eventName = 'push'
+      mockGithubContext.payload = {
+        before: '2222222222222222222222222222222222222222',
+        forced: true
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.pushBaseSha).toBeFalsy()
+    })
+
+    it('does not resolve a push base on a new-branch push', async () => {
+      inputs['fetch-push-base'] = 'true'
+      mockGithubContext.eventName = 'push'
+      mockGithubContext.payload = {
+        before: '0000000000000000000000000000000000000000'
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.pushBaseSha).toBeFalsy()
+    })
+
+    it('does not arm PR diff base resolution, even on a pull_request event', async () => {
+      inputs['fetch-push-base'] = 'true'
+      mockGithubContext.eventName = 'pull_request'
+      mockGithubContext.payload = {
+        pull_request: {base: {sha: 'ignored', ref: 'main'}}
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.fetchPrDiffBase).toBeFalsy()
+    })
+  })
+
+  describe('fetch-pr-diff-base', () => {
+    const originalEvent = mockGithubContext.eventName
+    const originalPayload = mockGithubContext.payload
+
+    afterEach(() => {
+      mockGithubContext.eventName = originalEvent
+      mockGithubContext.payload = originalPayload
+    })
+
+    it('arms PR diff base resolution on pull_request', async () => {
+      inputs['fetch-pr-diff-base'] = 'true'
+      mockGithubContext.eventName = 'pull_request'
+      mockGithubContext.payload = {
+        pull_request: {base: {sha: 'ignored', ref: 'main'}}
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.fetchPrDiffBase).toBe(true)
+      expect(settings.pushBaseSha).toBeFalsy()
+    })
+
+    it('arms PR diff base resolution on pull_request_target', async () => {
+      inputs['fetch-pr-diff-base'] = 'true'
+      mockGithubContext.eventName = 'pull_request_target'
+      mockGithubContext.payload = {
+        pull_request: {base: {sha: 'ignored', ref: 'main'}}
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.fetchPrDiffBase).toBe(true)
+    })
+
+    it('does not arm PR diff base resolution when fetch-pr-diff-base is unset', async () => {
+      mockGithubContext.eventName = 'pull_request'
+      mockGithubContext.payload = {
+        pull_request: {base: {sha: 'ignored', ref: 'main'}}
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.fetchPrDiffBase).toBeFalsy()
+    })
+
+    it('does not resolve a push base, even on a push event', async () => {
+      inputs['fetch-pr-diff-base'] = 'true'
+      mockGithubContext.eventName = 'push'
+      mockGithubContext.payload = {
+        before: '2222222222222222222222222222222222222222'
+      }
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.pushBaseSha).toBeFalsy()
+    })
+
+    it('does not arm PR diff base resolution on unrelated events', async () => {
+      inputs['fetch-pr-diff-base'] = 'true'
+      mockGithubContext.eventName = 'workflow_dispatch'
+      mockGithubContext.payload = {}
+      const settings: IGitSourceSettings = await inputHelper.getInputs()
+      expect(settings.fetchPrDiffBase).toBeFalsy()
+      expect(settings.pushBaseSha).toBeFalsy()
+    })
   })
 
   describe('unsafe PR checkout guard', () => {

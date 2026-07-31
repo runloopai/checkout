@@ -271,18 +271,48 @@ export async function getSource(settings: IGitSourceSettings): Promise<void> {
     await git.checkout(checkoutInfo.ref, checkoutInfo.startPoint)
     core.endGroup()
 
-    // Push base
+    // Diff base
     // Best-effort: a failure here must not fail the checkout, since callers
-    // that don't need the push base (e.g. tj-actions/changed-files) just fall
+    // that don't need the diff base (e.g. tj-actions/changed-files) just fall
     // back to their own default behavior when it's absent.
     if (settings.pushBaseSha) {
       core.startGroup('Fetching push base commit')
       try {
         await git.fetch([settings.pushBaseSha], {fetchDepth: 1})
+        core.setOutput('base-sha', settings.pushBaseSha)
       } catch (err) {
         core.warning(
           `Failed to fetch push base ${settings.pushBaseSha}: ${err}`
         )
+      }
+      core.endGroup()
+    } else if (settings.fetchPrDiffBase) {
+      core.startGroup('Fetching PR diff base commit')
+      try {
+        // HEAD is GitHub's synthetic merge ref (refs/pull/N/merge) when one
+        // exists; its first parent is the exact base commit the PR was
+        // merged against, which may differ from the base branch's current
+        // tip (it can advance, or the merge ref be recomputed, after the
+        // event fired). A PR that conflicts with its base has no merge ref,
+        // so only resolve a base when the checked-out commit itself has two
+        // parents (a real merge commit).
+        //
+        // Parent count is read via `cat-file`, not `rev-parse HEAD^2`/`HEAD^1`:
+        // at the default fetch-depth of 1, the checked-out commit is also the
+        // shallow boundary, so history-walking rev-parse forms find no
+        // parents and would always skip resolution.
+        const parents = await git.getCommitParents('HEAD')
+        if (parents.length >= 2) {
+          const baseSha = parents[0]
+          await git.fetch([baseSha], {fetchDepth: 1})
+          core.setOutput('base-sha', baseSha)
+        } else {
+          core.info(
+            'HEAD is not a merge commit (no refs/pull/N/merge); skipping PR diff base'
+          )
+        }
+      } catch (err) {
+        core.warning(`Failed to resolve/fetch PR diff base: ${err}`)
       }
       core.endGroup()
     }

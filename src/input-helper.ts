@@ -185,8 +185,17 @@ export async function getInputs(): Promise<IGitSourceSettings> {
     'TRUE'
   core.debug(`allow unsafe PR checkout = ${result.allowUnsafePrCheckout}`)
 
-  // Push base (opt-in): resolve github.event.before for a later depth-1 fetch,
-  // so diffing tools see the whole multi-commit push, not just the top commit.
+  // Diff base: resolve what's knowable now.
+  //   - push (opt-in via fetch-push-base): github.event.before is the
+  //     pre-push tip; record it directly for a later depth-1 fetch, so
+  //     diffing tools see the whole multi-commit push, not just the top
+  //     commit.
+  //   - pull_request(_target) (opt-in via fetch-pr-diff-base): the true base
+  //     isn't knowable until after checkout. github.event.pull_request.base.sha
+  //     can be stale -- GitHub may recompute the merge ref against a newer
+  //     base after this event fired -- so the base must instead be read off
+  //     the checked-out merge ref's own first parent. Just arm resolution
+  //     here; it happens post-checkout in git-source-provider.
   const fetchPushBase =
     (core.getInput('fetch-push-base') || 'false').toUpperCase() === 'TRUE'
   if (
@@ -201,7 +210,18 @@ export async function getInputs(): Promise<IGitSourceSettings> {
   ) {
     result.pushBaseSha = github.context.payload.before
   }
+
+  const fetchPrDiffBase =
+    (core.getInput('fetch-pr-diff-base') || 'false').toUpperCase() === 'TRUE'
+  if (
+    fetchPrDiffBase &&
+    (github.context.eventName === 'pull_request' ||
+      github.context.eventName === 'pull_request_target')
+  ) {
+    result.fetchPrDiffBase = true
+  }
   core.debug(`push base sha = ${result.pushBaseSha}`)
+  core.debug(`fetch PR diff base = ${result.fetchPrDiffBase}`)
 
   // The default self-checkout (this repository with no explicit ref) always
   // resolves to the trusted ref/commit GitHub set for the triggering event, so

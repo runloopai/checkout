@@ -35848,6 +35848,31 @@ class GitCommandManager {
         const output = await this.execGit(['rev-parse', ref]);
         return output.stdout.trim();
     }
+    /**
+     * Lists the parent SHAs of a commit, in order. Reads the raw commit object
+     * (`cat-file`) rather than walking history (`rev-parse <ref>^N`), so it
+     * still returns every parent at a shallow boundary -- a shallow fetch
+     * grafts the commit as parentless for traversal purposes, but the parent
+     * pointers remain in the object itself.
+     * @param {string} ref  For example: 'HEAD'
+     * @returns {Promise<string[]>}
+     */
+    async getCommitParents(ref) {
+        const output = await this.execGit(['cat-file', '-p', ref]);
+        const parents = [];
+        for (const line of output.stdout.split('\n')) {
+            // A blank line ends the header block; only header lines can start with
+            // 'parent ', so stop there rather than also scanning the free-form
+            // commit message for lines that coincidentally start the same way.
+            if (line === '') {
+                break;
+            }
+            if (line.startsWith('parent ')) {
+                parents.push(line.substring('parent '.length).trim());
+            }
+        }
+        return parents;
+    }
     setEnvironmentVariable(name, value) {
         this.gitEnv[name] = value;
     }
@@ -41879,17 +41904,48 @@ async function getSource(settings) {
         startGroup('Checking out the ref');
         await git.checkout(checkoutInfo.ref, checkoutInfo.startPoint);
         endGroup();
-        // Push base
+        // Diff base
         // Best-effort: a failure here must not fail the checkout, since callers
-        // that don't need the push base (e.g. tj-actions/changed-files) just fall
+        // that don't need the diff base (e.g. tj-actions/changed-files) just fall
         // back to their own default behavior when it's absent.
         if (settings.pushBaseSha) {
             startGroup('Fetching push base commit');
             try {
                 await git.fetch([settings.pushBaseSha], { fetchDepth: 1 });
+                setOutput('base-sha', settings.pushBaseSha);
             }
             catch (err) {
                 warning(`Failed to fetch push base ${settings.pushBaseSha}: ${err}`);
+            }
+            endGroup();
+        }
+        else if (settings.fetchPrDiffBase) {
+            startGroup('Fetching PR diff base commit');
+            try {
+                // HEAD is GitHub's synthetic merge ref (refs/pull/N/merge) when one
+                // exists; its first parent is the exact base commit the PR was
+                // merged against, which may differ from the base branch's current
+                // tip (it can advance, or the merge ref be recomputed, after the
+                // event fired). A PR that conflicts with its base has no merge ref,
+                // so only resolve a base when the checked-out commit itself has two
+                // parents (a real merge commit).
+                //
+                // Parent count is read via `cat-file`, not `rev-parse HEAD^2`/`HEAD^1`:
+                // at the default fetch-depth of 1, the checked-out commit is also the
+                // shallow boundary, so history-walking rev-parse forms find no
+                // parents and would always skip resolution.
+                const parents = await git.getCommitParents('HEAD');
+                if (parents.length >= 2) {
+                    const baseSha = parents[0];
+                    await git.fetch([baseSha], { fetchDepth: 1 });
+                    setOutput('base-sha', baseSha);
+                }
+                else {
+                    info('HEAD is not a merge commit (no refs/pull/N/merge); skipping PR diff base');
+                }
+            }
+            catch (err) {
+                warning(`Failed to resolve/fetch PR diff base: ${err}`);
             }
             endGroup();
         }
@@ -42221,8 +42277,17 @@ async function getInputs() {
         (getInput('allow-unsafe-pr-checkout') || 'false').toUpperCase() ===
             'TRUE';
     core_debug(`allow unsafe PR checkout = ${result.allowUnsafePrCheckout}`);
-    // Push base (opt-in): resolve github.event.before for a later depth-1 fetch,
-    // so diffing tools see the whole multi-commit push, not just the top commit.
+    // Diff base: resolve what's knowable now.
+    //   - push (opt-in via fetch-push-base): github.event.before is the
+    //     pre-push tip; record it directly for a later depth-1 fetch, so
+    //     diffing tools see the whole multi-commit push, not just the top
+    //     commit.
+    //   - pull_request(_target) (opt-in via fetch-pr-diff-base): the true base
+    //     isn't knowable until after checkout. github.event.pull_request.base.sha
+    //     can be stale -- GitHub may recompute the merge ref against a newer
+    //     base after this event fired -- so the base must instead be read off
+    //     the checked-out merge ref's own first parent. Just arm resolution
+    //     here; it happens post-checkout in git-source-provider.
     const fetchPushBase = (getInput('fetch-push-base') || 'false').toUpperCase() === 'TRUE';
     if (fetchPushBase &&
         github_context.eventName === 'push' &&
@@ -42232,7 +42297,14 @@ async function getInputs() {
         !/^0+$/.test(github_context.payload.before)) {
         result.pushBaseSha = github_context.payload.before;
     }
+    const fetchPrDiffBase = (getInput('fetch-pr-diff-base') || 'false').toUpperCase() === 'TRUE';
+    if (fetchPrDiffBase &&
+        (github_context.eventName === 'pull_request' ||
+            github_context.eventName === 'pull_request_target')) {
+        result.fetchPrDiffBase = true;
+    }
     core_debug(`push base sha = ${result.pushBaseSha}`);
+    core_debug(`fetch PR diff base = ${result.fetchPrDiffBase}`);
     // The default self-checkout (this repository with no explicit ref) always
     // resolves to the trusted ref/commit GitHub set for the triggering event, so
     // the fork-checkout guard only needs to run when the caller customized the

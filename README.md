@@ -179,11 +179,22 @@ Please refer to the [release page](https://github.com/actions/checkout/releases/
     allow-unsafe-pr-checkout: ''
 
     # On push events, additionally fetch the pre-push tip (github.event.before) at
-    # depth 1 so tooling that diffs the whole push (tj-actions/changed-files, custom
-    # git diffs) sees every commit in a multi-commit push, not just the top one. No-op
-    # on non-push events, forced pushes, and new-branch pushes (zero before SHA).
+    # depth 1 and expose it via the `base-sha` output, so tooling that diffs the whole
+    # change (tj-actions/changed-files, custom git diffs) sees every commit in a
+    # multi-commit push (e.g. a stacked-PR merge), not just the checked-out tip.
+    # No-op on other events, forced pushes, and new-branch pushes (zero before SHA).
     # Default: false
     fetch-push-base: ''
+
+    # On pull_request/pull_request_target events, resolve and fetch the checked-out
+    # merge ref's (refs/pull/N/merge) first parent at depth 1, and expose it via the
+    # `base-sha` output -- the exact base commit GitHub merged against, which is not
+    # necessarily the base branch's current tip (it may have advanced, or the merge
+    # ref been recomputed, since the event fired).
+    # No-op on other events and PRs with no merge ref (e.g. a conflicting PR, where
+    # checkout falls back to the head ref).
+    # Default: false
+    fetch-pr-diff-base: ''
 ```
 <!-- end usage -->
 

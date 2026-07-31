@@ -131,4 +131,13 @@ export interface IGitSourceSettings {
    * when not applicable (non-push event, forced push, new-branch push).
    */
   pushBaseSha: string | undefined
+
+  /**
+   * Arms post-checkout resolution of the pull request's true diff base: the
+   * checked-out merge ref's (refs/pull/N/merge) first parent, fetched at
+   * depth 1. Set on pull_request/pull_request_target events. Resolution
+   * happens after checkout (not here) because it requires inspecting the
+   * checked-out merge commit's parents.
+   */
+  fetchPrDiffBase: boolean
 }

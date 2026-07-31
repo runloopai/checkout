@@ -112,6 +112,104 @@ describe('git-auth-helper tests', () => {
     expect(branches).toHaveLength(1)
     expect(branches.sort()).toEqual(['foo'].sort())
   })
+
+  it('getCommitParents returns both parents of a merge commit, even shallow', async () => {
+    mockExec.mockImplementation((path: any, args: any, options: any) => {
+      if (args.includes('version')) {
+        options.listeners.stdout(Buffer.from('2.18'))
+        return 0
+      }
+
+      if (args.includes('cat-file')) {
+        // Real `cat-file -p` on a shallow-grafted commit still prints both
+        // parent lines -- the shallow boundary only omits the parent
+        // *objects*, not the pointers recorded in this commit's own object.
+        options.listeners.stdout(
+          Buffer.from(
+            'tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n' +
+              'parent aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' +
+              'parent bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n' +
+              'author A <a@example.com> 0 +0000\n' +
+              'committer A <a@example.com> 0 +0000\n\n' +
+              'Merge bbbb into aaaa\n'
+          )
+        )
+        return 0
+      }
+
+      return 1
+    })
+
+    git = await commandManager.createCommandManager('test', false, false)
+
+    const parents = await git.getCommitParents('HEAD')
+
+    expect(parents).toEqual([
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+    ])
+  })
+
+  it('getCommitParents returns a single parent for a non-merge commit', async () => {
+    mockExec.mockImplementation((path: any, args: any, options: any) => {
+      if (args.includes('version')) {
+        options.listeners.stdout(Buffer.from('2.18'))
+        return 0
+      }
+
+      if (args.includes('cat-file')) {
+        options.listeners.stdout(
+          Buffer.from(
+            'tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n' +
+              'parent aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' +
+              'author A <a@example.com> 0 +0000\n' +
+              'committer A <a@example.com> 0 +0000\n\n' +
+              'A normal commit\n'
+          )
+        )
+        return 0
+      }
+
+      return 1
+    })
+
+    git = await commandManager.createCommandManager('test', false, false)
+
+    const parents = await git.getCommitParents('HEAD')
+
+    expect(parents).toEqual(['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
+  })
+
+  it('getCommitParents ignores lines starting with "parent " in the commit message body', async () => {
+    mockExec.mockImplementation((path: any, args: any, options: any) => {
+      if (args.includes('version')) {
+        options.listeners.stdout(Buffer.from('2.18'))
+        return 0
+      }
+
+      if (args.includes('cat-file')) {
+        options.listeners.stdout(
+          Buffer.from(
+            'tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n' +
+              'parent aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' +
+              'author A <a@example.com> 0 +0000\n' +
+              'committer A <a@example.com> 0 +0000\n\n' +
+              'Fix reaping\n\n' +
+              'parent process was not being waited on\n'
+          )
+        )
+        return 0
+      }
+
+      return 1
+    })
+
+    git = await commandManager.createCommandManager('test', false, false)
+
+    const parents = await git.getCommitParents('HEAD')
+
+    expect(parents).toEqual(['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
+  })
 })
 
 describe('Test fetchDepth and fetchTags options', () => {
