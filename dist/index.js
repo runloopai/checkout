@@ -41879,6 +41879,20 @@ async function getSource(settings) {
         startGroup('Checking out the ref');
         await git.checkout(checkoutInfo.ref, checkoutInfo.startPoint);
         endGroup();
+        // Push base
+        // Best-effort: a failure here must not fail the checkout, since callers
+        // that don't need the push base (e.g. tj-actions/changed-files) just fall
+        // back to their own default behavior when it's absent.
+        if (settings.pushBaseSha) {
+            startGroup('Fetching push base commit');
+            try {
+                await git.fetch([settings.pushBaseSha], { fetchDepth: 1 });
+            }
+            catch (err) {
+                warning(`Failed to fetch push base ${settings.pushBaseSha}: ${err}`);
+            }
+            endGroup();
+        }
         // Submodules
         if (settings.submodules) {
             // Temporarily override global config
@@ -42207,6 +42221,18 @@ async function getInputs() {
         (getInput('allow-unsafe-pr-checkout') || 'false').toUpperCase() ===
             'TRUE';
     core_debug(`allow unsafe PR checkout = ${result.allowUnsafePrCheckout}`);
+    // Push base (opt-in): resolve github.event.before for a later depth-1 fetch,
+    // so diffing tools see the whole multi-commit push, not just the top commit.
+    const fetchPushBase = (getInput('fetch-push-base') || 'false').toUpperCase() === 'TRUE';
+    if (fetchPushBase &&
+        github_context.eventName === 'push' &&
+        github_context.payload.forced !== true &&
+        typeof github_context.payload.before === 'string' &&
+        /^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(github_context.payload.before) &&
+        !/^0+$/.test(github_context.payload.before)) {
+        result.pushBaseSha = github_context.payload.before;
+    }
+    core_debug(`push base sha = ${result.pushBaseSha}`);
     // The default self-checkout (this repository with no explicit ref) always
     // resolves to the trusted ref/commit GitHub set for the triggering event, so
     // the fork-checkout guard only needs to run when the caller customized the

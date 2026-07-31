@@ -271,6 +271,22 @@ export async function getSource(settings: IGitSourceSettings): Promise<void> {
     await git.checkout(checkoutInfo.ref, checkoutInfo.startPoint)
     core.endGroup()
 
+    // Push base
+    // Best-effort: a failure here must not fail the checkout, since callers
+    // that don't need the push base (e.g. tj-actions/changed-files) just fall
+    // back to their own default behavior when it's absent.
+    if (settings.pushBaseSha) {
+      core.startGroup('Fetching push base commit')
+      try {
+        await git.fetch([settings.pushBaseSha], {fetchDepth: 1})
+      } catch (err) {
+        core.warning(
+          `Failed to fetch push base ${settings.pushBaseSha}: ${err}`
+        )
+      }
+      core.endGroup()
+    }
+
     // Submodules
     if (settings.submodules) {
       // Temporarily override global config

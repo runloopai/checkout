@@ -185,6 +185,24 @@ export async function getInputs(): Promise<IGitSourceSettings> {
     'TRUE'
   core.debug(`allow unsafe PR checkout = ${result.allowUnsafePrCheckout}`)
 
+  // Push base (opt-in): resolve github.event.before for a later depth-1 fetch,
+  // so diffing tools see the whole multi-commit push, not just the top commit.
+  const fetchPushBase =
+    (core.getInput('fetch-push-base') || 'false').toUpperCase() === 'TRUE'
+  if (
+    fetchPushBase &&
+    github.context.eventName === 'push' &&
+    github.context.payload.forced !== true &&
+    typeof github.context.payload.before === 'string' &&
+    /^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(
+      github.context.payload.before
+    ) &&
+    !/^0+$/.test(github.context.payload.before)
+  ) {
+    result.pushBaseSha = github.context.payload.before
+  }
+  core.debug(`push base sha = ${result.pushBaseSha}`)
+
   // The default self-checkout (this repository with no explicit ref) always
   // resolves to the trusted ref/commit GitHub set for the triggering event, so
   // the fork-checkout guard only needs to run when the caller customized the

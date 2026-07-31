@@ -177,6 +177,13 @@ Please refer to the [release page](https://github.com/actions/checkout/releases/
     # risks at https://gh.io/securely-using-pull_request_target.
     # Default: false
     allow-unsafe-pr-checkout: ''
+
+    # On push events, additionally fetch the pre-push tip (github.event.before) at
+    # depth 1 so tooling that diffs the whole push (tj-actions/changed-files, custom
+    # git diffs) sees every commit in a multi-commit push, not just the top one. No-op
+    # on non-push events, forced pushes, and new-branch pushes (zero before SHA).
+    # Default: false
+    fetch-push-base: ''
 ```
 <!-- end usage -->
 

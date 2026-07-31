@@ -124,4 +124,11 @@ export interface IGitSourceSettings {
    * triggered by pull_request_target or workflow_run.
    */
   allowUnsafePrCheckout: boolean
+
+  /**
+   * The pre-push tip (github.event.before) to additionally fetch at depth 1,
+   * so a push diffing the whole multi-commit push sees every commit. Unset
+   * when not applicable (non-push event, forced push, new-branch push).
+   */
+  pushBaseSha: string | undefined
 }

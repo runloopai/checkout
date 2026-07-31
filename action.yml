@@ -107,6 +107,14 @@ inputs:
       context commonly leads to "pwn request" vulnerabilities. Set to `true`
       only after reviewing the risks at https://gh.io/securely-using-pull_request_target.
     default: false
+  fetch-push-base:
+    description: >
+      On push events, additionally fetch the pre-push tip
+      (github.event.before) at depth 1 so tooling that diffs the whole push
+      (tj-actions/changed-files, custom git diffs) sees every commit in a
+      multi-commit push, not just the top one. No-op on non-push events,
+      forced pushes, and new-branch pushes (zero before SHA).
+    default: false
 outputs:
   ref:
     description: 'The branch, tag or SHA that was checked out'
