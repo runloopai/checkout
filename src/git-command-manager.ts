@@ -41,6 +41,7 @@ export interface IGitCommandManager {
     }
   ): Promise<void>
   getDefaultBranch(repositoryUrl: string): Promise<string>
+  getCommitParents(ref: string): Promise<string[]>
   getSubmoduleConfigPaths(recursive: boolean): Promise<string[]>
   getWorkingDirectory(): string
   init(objectFormat?: string): Promise<void>
@@ -420,6 +421,32 @@ class GitCommandManager {
   async revParse(ref: string): Promise<string> {
     const output = await this.execGit(['rev-parse', ref])
     return output.stdout.trim()
+  }
+
+  /**
+   * Lists the parent SHAs of a commit, in order. Reads the raw commit object
+   * (`cat-file`) rather than walking history (`rev-parse <ref>^N`), so it
+   * still returns every parent at a shallow boundary -- a shallow fetch
+   * grafts the commit as parentless for traversal purposes, but the parent
+   * pointers remain in the object itself.
+   * @param {string} ref  For example: 'HEAD'
+   * @returns {Promise<string[]>}
+   */
+  async getCommitParents(ref: string): Promise<string[]> {
+    const output = await this.execGit(['cat-file', '-p', ref])
+    const parents: string[] = []
+    for (const line of output.stdout.split('\n')) {
+      // A blank line ends the header block; only header lines can start with
+      // 'parent ', so stop there rather than also scanning the free-form
+      // commit message for lines that coincidentally start the same way.
+      if (line === '') {
+        break
+      }
+      if (line.startsWith('parent ')) {
+        parents.push(line.substring('parent '.length).trim())
+      }
+    }
+    return parents
   }
 
   setEnvironmentVariable(name: string, value: string): void {

@@ -1196,7 +1196,8 @@ async function setup(testName: string): Promise<void> {
     setSafeDirectory: true,
     githubServerUrl: githubServerUrl,
     allowUnsafePrCheckout: false,
-    pushBaseSha: undefined
+    pushBaseSha: undefined,
+    fetchPrDiffBase: false
   }
 }
 
